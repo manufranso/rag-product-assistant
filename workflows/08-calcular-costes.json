@@ -1,0 +1,449 @@
+{
+  "name": "Calcular costes",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1 · Seleccionar filas pendientes\nLee el registro y deja pasar solo las filas con `execution_id` y sin `coste_usd` (expresión booleana: no depende de tipos de dato).\n\n⏰ Pensado para **Schedule Trigger cada hora**: el coste se calcula desacoplado del chat.",
+        "height": 520,
+        "width": 640,
+        "color": 4
+      },
+      "id": "c100a72d-4de4-4c10-902f-d63197bf7484",
+      "name": "Nota 1 Pendientes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -224,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2 · Calcular el coste\nLee la ejecución con la **API de n8n** (credencial de solo lectura, caduca a los 90 días).\nSuma `tokenUsage` de cada llamada a Gemini y lee el **modelo real** de cada una. Precios del plan de pago en la tabla `PRECIOS` (revisar si cambian).\n\n⚠️ Es un mínimo: los tokens de razonamiento no se registran.",
+        "height": 520,
+        "width": 420,
+        "color": 5
+      },
+      "id": "ff3a332a-e1d2-4294-b599-a7b3f90b76fc",
+      "name": "Nota 2 Calcular",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        464,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3 · Guardar\nUpdate Row por `row_number`.\n\n⚠️ Mapear **solo** las columnas de coste: cualquier otra columna mapeada se sobrescribe y se borra.",
+        "height": 520,
+        "width": 300,
+        "color": 6
+      },
+      "id": "79418c23-e98b-437a-ab04-66654d44f861",
+      "name": "Nota 3 Guardar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        896,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "execution",
+        "operation": "get",
+        "executionId": "={{ $json.execution_id }}",
+        "options": {
+          "activeWorkflows": true
+        },
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-base.n8n",
+      "typeVersion": 1,
+      "position": [
+        512,
+        -16
+      ],
+      "id": "aebf58ec-2d86-49ba-aa99-daaf71417c2c",
+      "name": "Leer ejecucion"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Suma tokens y coste de cada llamada a Gemini, leyendo el modelo REAL de cada llamada\n// Precios del plan de pago, en US$ por millón de tokens (ai.google.dev/gemini-api/docs/pricing, consultado el 24/11/2026)\nconst PRECIOS = {\n  'gemini-2.5-flash-lite':  { entrada: 0.10, salida: 0.40 },\n  'gemini-2.5-flash':       { entrada: 0.30, salida: 2.50 },\n  'gemini-2.5-pro':         { entrada: 1.25, salida: 10.00 },\n  'gemini-3-flash-preview': { entrada: 0.50, salida: 3.00 },\n  'gemini-3.1-flash-lite':  { entrada: 0.25, salida: 1.50 },\n  'gemini-3.5-flash':       { entrada: 1.50, salida: 9.00 }\n};\n\nconst runData = $json.data?.resultData?.runData || {};\nlet entrada = 0, salida = 0, llamadas = 0, coste = 0;\nconst modelos = new Set();\nconst sinPrecio = new Set();\n\nfor (const ejecuciones of Object.values(runData)) {\n  for (const ejec of ejecuciones) {\n    // Modelo usado en esta llamada concreta\n    const modelo = (ejec.inputOverride?.ai_languageModel?.[0]?.[0]?.json?.options?.model || 'desconocido')\n      .replace('models/', '');\n    for (const conexion of Object.values(ejec.data || {})) {\n      for (const rama of conexion || []) {\n        for (const item of rama || []) {\n          const uso = item.json?.tokenUsage || item.json?.tokenUsageEstimate;\n          if (!uso) continue;\n          const tIn = uso.promptTokens || 0;\n          const tOut = uso.completionTokens || 0;\n          llamadas++; entrada += tIn; salida += tOut;\n          modelos.add(modelo);\n          const p = PRECIOS[modelo];\n          if (p) coste += (tIn * p.entrada + tOut * p.salida) / 1e6;\n          else sinPrecio.add(modelo);\n        }\n      }\n    }\n  }\n}\n\nreturn {\n  json: {\n    row_number: $('Filtrar pendientes').item.json.row_number,\n    modelo: modelos.size ? [...modelos].join(', ') : 'ninguno', // 'ninguno' = respondió el código sin llamar a la IA\n    llamadas_llm: llamadas,\n    tokens_entrada: entrada,\n    tokens_salida: salida,\n    // Si algún modelo no está en la tabla, se deja vacío en vez de dar un coste falso\n    coste_usd: sinPrecio.size ? '' : Number(coste.toFixed(6))\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        -16
+      ],
+      "id": "95054089-ec48-48af-a536-890e305ecd16",
+      "name": "Calcular coste"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Registro asistente",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Conversaciones",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "llamadas_llm": "={{ $json.llamadas_llm }}",
+            "tokens_entrada": "={{ $json.tokens_entrada }}",
+            "tokens_salida": "={{ $json.tokens_salida }}",
+            "coste_usd": "={{ $json.coste_usd }}",
+            "modelo": "={{ $json.modelo }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "fecha",
+              "displayName": "fecha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sesion",
+              "displayName": "sesion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "pregunta",
+              "displayName": "pregunta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "respuesta",
+              "displayName": "respuesta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "producto_ok",
+              "displayName": "producto_ok",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "dato_ok",
+              "displayName": "dato_ok",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "cita_ok",
+              "displayName": "cita_ok",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "inventa",
+              "displayName": "inventa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "notas",
+              "displayName": "notas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "reporte",
+              "displayName": "reporte",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "fecha_reporte",
+              "displayName": "fecha_reporte",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "modelo",
+              "displayName": "modelo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "llamadas_llm",
+              "displayName": "llamadas_llm",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tokens_entrada",
+              "displayName": "tokens_entrada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tokens_salida",
+              "displayName": "tokens_salida",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "coste_usd",
+              "displayName": "coste_usd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        960,
+        -16
+      ],
+      "id": "1826d593-05ef-4c41-95f7-5c848bbe0a5c",
+      "name": "Guardar coste"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Registro asistente",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Conversaciones",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        64,
+        -16
+      ],
+      "id": "738843b3-504a-4b4a-95e2-dc3719fbc74c",
+      "name": "Leer registro"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "81ce7372-253f-4066-acd8-8a87cb59944c",
+              "leftValue": "={{ String($json.execution_id ?? '').trim() !== '' && String($json.coste_usd ?? '').trim() === '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        288,
+        -16
+      ],
+      "id": "ac38f9da-f845-4ae1-aa24-fcd4748abbb5",
+      "name": "Filtrar pendientes"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -176,
+        -16
+      ],
+      "id": "9a603bcf-22c0-4267-bd64-941232b03025",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "connections": {
+    "Leer ejecucion": {
+      "main": [
+        [
+          {
+            "node": "Calcular coste",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular coste": {
+      "main": [
+        [
+          {
+            "node": "Guardar coste",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer registro": {
+      "main": [
+        [
+          {
+            "node": "Filtrar pendientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar pendientes": {
+      "main": [
+        [
+          {
+            "node": "Leer ejecucion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Leer registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

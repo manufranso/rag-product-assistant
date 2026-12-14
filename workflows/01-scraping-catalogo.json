@@ -1,0 +1,497 @@
+{
+  "name": "Scraping catalogo",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1 · Obtener las URLs de producto\nLee el `sitemap` del catálogo (permitido por `robots.txt`), lo convierte a JSON, separa cada URL y se queda solo con las fichas de producto en español (regex `/productos/[^/]+/$`).\n\n**Limitar prueba:** tope de seguridad (1000). No desactivar: `Preparar Registro` lo referencia.",
+        "height": 500,
+        "width": 1300,
+        "color": 4
+      },
+      "id": "2912142b-e557-45c5-a1ea-10f41986575b",
+      "name": "Nota 1 URLs",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -304
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2 · Descargar y extraer\nDescarga cada ficha con **pausas de cortesía** (lotes y 3 s de espera), extrae el título y el cuerpo del producto y lo pasa a Markdown.",
+        "height": 500,
+        "width": 640,
+        "color": 5
+      },
+      "id": "6ec566b6-1707-43e2-be47-1bf60cceac8c",
+      "name": "Nota 2 Descarga",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        -304
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3 · Limpiar y guardar\nLimpia el texto (quita el formulario de países, el aviso legal, imágenes y enlaces), saca la categoría de la miga de pan y guarda en `fichas_productos` con **upsert por URL** (idempotente: se puede relanzar sin duplicar).",
+        "height": 500,
+        "width": 620,
+        "color": 6
+      },
+      "id": "039cab2e-559f-4557-98de-1305899431e0",
+      "name": "Nota 3 Guardar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1968,
+        -304
+      ]
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -16
+      ],
+      "id": "752843ba-ca43-4288-abff-76cb10adb115",
+      "name": "Iniciar Scrapping"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.xml",
+      "typeVersion": 1,
+      "position": [
+        448,
+        -16
+      ],
+      "id": "fd1b0393-5808-4dc6-8066-18be2b2d3dc8",
+      "name": "XML a JSOn"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "urlset.url",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        672,
+        -16
+      ],
+      "id": "7c31846f-8844-4578-a511-ae26dd858caa",
+      "name": "Separar URLs"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "51d34d5c-e469-4ec5-8557-784aabc2c242",
+              "leftValue": "={{ $json.loc }}",
+              "rightValue": "/productos/[^/]+/$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        -16
+      ],
+      "id": "2d8698b7-3e64-4402-85c6-f07b8d7a8919",
+      "name": "Filtrar productos ES"
+    },
+    {
+      "parameters": {
+        "maxItems": 5
+      },
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        -16
+      ],
+      "id": "24adf3d8-e5f0-4f6b-9380-4b0d5632be39",
+      "name": "Limitar prueba",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Filtrar productos ES').item.json.loc }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 3000
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1344,
+        -16
+      ],
+      "id": "2174ca5a-adec-4d24-92bf-4544574e4ddd",
+      "name": "Descargar ficha producto"
+    },
+    {
+      "parameters": {
+        "url": "https://www.example.com/productos-sitemap.xml",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        224,
+        -16
+      ],
+      "id": "dd883e6b-07c4-4c12-823d-fafaf3b7323f",
+      "name": "Separar URLs1"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "nombre",
+              "cssSelector": "div.producto h1"
+            },
+            {
+              "key": "ficha_html",
+              "cssSelector": "div.producto",
+              "returnValue": "html"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        -16
+      ],
+      "id": "4ebad7c9-bb24-4a66-9ce7-05697de231b3",
+      "name": "Extraer ficha"
+    },
+    {
+      "parameters": {
+        "html": "={{ $json.ficha_html }}",
+        "destinationKey": "ficha_md",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.markdown",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        -16
+      ],
+      "id": "6e2fa208-5205-4db2-9f37-43ba7c0f3abc",
+      "name": "Convertir Markdown"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c0bd3f0b-e0a8-451c-b9f4-12e806ba011f",
+              "name": "url",
+              "value": "={{ $('Limitar prueba').item.json.loc }}",
+              "type": "string"
+            },
+            {
+              "id": "c4602097-a900-40b5-bfe8-b4800ac0122a",
+              "name": "nombre",
+              "value": "={{ $json.nombre }}",
+              "type": "string"
+            },
+            {
+              "id": "de52846a-4628-41ad-a606-417d0180170d",
+              "name": "ficha_md",
+              "value": "={{ $json.ficha_md }}",
+              "type": "string"
+            },
+            {
+              "id": "279a601b-910a-48fb-8691-413b54a5bcb8",
+              "name": "fecha_extraccion",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2016,
+        -16
+      ],
+      "id": "42496fce-4376-4e41-9c64-d714a4de8ef3",
+      "name": "Preparar Registro"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const md = $json.ficha_md || '';\n\n// 1. Categoría a partir de la ruta de navegación\nconst rutaLinea = md.split('\\n').find(l => l.trim().startsWith('[Home]')) || '';\nconst categoria = rutaLinea\n  .replace(/\\[([^\\]]*)\\]\\([^)]*\\)/g, '$1')   // enlaces -> solo texto\n  .split('»').map(s => s.trim())\n  .filter(s => s && s !== 'Home' && s !== 'Productos')\n  .slice(0, -1)                              // quita el nombre del producto\n  .join(' > ');\n\n// 2. Cuerpo útil: desde el final del aviso de privacidad hasta \"Solicita más información\"\nlet inicio = md.indexOf('(/politica-de-privacidad/)');\ninicio = inicio >= 0 ? md.indexOf('\\n', inicio) : md.indexOf('# ');\nlet fin = md.search(/\\[\\s*Solicita más información|## Productos Relacionados/);\nif (fin < 0) fin = md.length;\n\nconst cuerpo = md.slice(inicio, fin)\n  .replace(/!\\[[^\\]]*\\]\\([^)]*\\)/g, '')      // imágenes\n  .replace(/\\[([^\\]]*)\\]\\([^)]*\\)/g, '$1')   // enlaces -> solo texto\n  .replace(/[ \\t]+\\n/g, '\\n')                // espacios al final de línea\n  .replace(/\\n{3,}/g, '\\n\\n')                // líneas en blanco repetidas\n  .trim();\n\n// 3. Texto final: nombre + categoría + cuerpo (da contexto a cada fragmento del RAG)\nreturn {\n  json: {\n    ...$json,\n    categoria,\n    ficha_md: `# ${$json.nombre}\\n\\nCategoría: ${categoria}\\n\\n${cuerpo}`\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2224,
+        -16
+      ],
+      "id": "daf01ab6-f6c5-4228-b30a-eafa6fc58e9e",
+      "name": "Limpiar fichas"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "fichas_productos",
+          "mode": "list",
+          "cachedResultName": "fichas_productos"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "url": "={{ $json.url }}",
+            "nombre": "={{ $json.nombre }}",
+            "ficha_md": "={{ $json.ficha_md }}",
+            "fecha_extraccion": "={{ $json.fecha_extraccion }}",
+            "categoria": "={{ $json.categoria }}"
+          },
+          "matchingColumns": [
+            "url"
+          ],
+          "schema": [
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "ficha_md",
+              "displayName": "ficha_md",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "fecha_extraccion",
+              "displayName": "fecha_extraccion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "categoria",
+              "displayName": "categoria",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2448,
+        -16
+      ],
+      "id": "33d8cfe1-2bec-4254-b67a-50300a17dc03",
+      "name": "Guardar ficha en BD"
+    }
+  ],
+  "connections": {
+    "Iniciar Scrapping": {
+      "main": [
+        [
+          {
+            "node": "Separar URLs1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "XML a JSOn": {
+      "main": [
+        [
+          {
+            "node": "Separar URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar URLs": {
+      "main": [
+        [
+          {
+            "node": "Filtrar productos ES",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar productos ES": {
+      "main": [
+        [
+          {
+            "node": "Limitar prueba",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limitar prueba": {
+      "main": [
+        [
+          {
+            "node": "Descargar ficha producto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar URLs1": {
+      "main": [
+        [
+          {
+            "node": "XML a JSOn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Descargar ficha producto": {
+      "main": [
+        [
+          {
+            "node": "Extraer ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer ficha": {
+      "main": [
+        [
+          {
+            "node": "Convertir Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convertir Markdown": {
+      "main": [
+        [
+          {
+            "node": "Preparar Registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Registro": {
+      "main": [
+        [
+          {
+            "node": "Limpiar fichas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limpiar fichas": {
+      "main": [
+        [
+          {
+            "node": "Guardar ficha en BD",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

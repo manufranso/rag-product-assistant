@@ -1,0 +1,259 @@
+{
+  "name": "Indexar fichas RAG",
+  "nodes": [
+    {
+      "id": "f0b915ee-e4c4-48b7-91f6-c200a3fe2919",
+      "name": "Nota 0 Leer",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        -900
+      ],
+      "parameters": {
+        "content": "## 1 · Leer fichas\nLee las fichas limpias de `fichas_productos`.\n\n⚠️ **Versión pgvector.** Sustituida por `Indexar fichas Azure`; se conserva como respaldo y origen de los vectores.",
+        "width": 400,
+        "height": 640,
+        "color": 7
+      }
+    },
+    {
+      "id": "b3da272c-da46-48d3-a629-4a3990958205",
+      "name": "Nota 1 Bucle",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        40,
+        -900
+      ],
+      "parameters": {
+        "content": "## 2 · Vectorizar y guardar por lotes\nLotes de 10 fichas → Gemini `gemini-embedding-001` (3072 dims) → tabla `fichas_vectores` con metadatos `url`, `nombre`, `categoria`.\n\n**Una ficha = un fragmento** (troceo a 6000, la ficha más larga mide 5849).\n**Pausa cuota (20 s):** sin ella Gemini devolvía vectores vacíos sin dar error.",
+        "width": 940,
+        "height": 900,
+        "color": 4
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -352,
+        -464
+      ],
+      "id": "6ce1865b-4ad9-4477-bfd8-1e8421d11a1b",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT url, nombre, categoria, ficha_md\nFROM fichas_productos\nORDER BY nombre;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -128,
+        -464
+      ],
+      "id": "5b29d74e-57db-4c51-b3b2-1552e923152a",
+      "name": "Leer fichas"
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "tableName": "fichas_vectores",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
+      "typeVersion": 1.3,
+      "position": [
+        352,
+        -640
+      ],
+      "id": "6364cb8f-eafe-48fc-a338-244ccbc0bec9",
+      "name": "Guardar vectores"
+    },
+    {
+      "parameters": {
+        "modelName": "=models/gemini-embedding-001"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        320,
+        -416
+      ],
+      "id": "0d6ff0e9-9d49-42bf-be48-dceb28fbda69",
+      "name": "Embeddings Google Gemini"
+    },
+    {
+      "parameters": {
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.ficha_md }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "url",
+                "value": "={{ $json.url }}"
+              },
+              {
+                "name": "nombre",
+                "value": "={{ $json.nombre }}"
+              },
+              {
+                "name": "categoría",
+                "value": "={{ $json.categoria }}"
+              }
+            ]
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        -416
+      ],
+      "id": "ce73653d-f90f-4fed-a466-09e79c94c0e5",
+      "name": "Cargar ficha"
+    },
+    {
+      "parameters": {
+        "chunkSize": 6000,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        528,
+        -208
+      ],
+      "id": "7031d127-b512-44b4-ab1d-51905071b33d",
+      "name": "Trocear ficha"
+    },
+    {
+      "parameters": {
+        "batchSize": 10,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        96,
+        -464
+      ],
+      "id": "0ec1b892-a05f-40c1-b030-712b32d4ddd9",
+      "name": "Lotes de fichas"
+    },
+    {
+      "parameters": {
+        "amount": 20
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        816,
+        -464
+      ],
+      "id": "3820e9f5-c25b-43a0-a9ec-2c377fa6bfa2",
+      "name": "Pausa cuota"
+    }
+  ],
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Leer fichas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer fichas": {
+      "main": [
+        [
+          {
+            "node": "Lotes de fichas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Google Gemini": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Guardar vectores",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cargar ficha": {
+      "ai_document": [
+        [
+          {
+            "node": "Guardar vectores",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trocear ficha": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Cargar ficha",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lotes de fichas": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Guardar vectores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar vectores": {
+      "main": [
+        [
+          {
+            "node": "Pausa cuota",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pausa cuota": {
+      "main": [
+        [
+          {
+            "node": "Lotes de fichas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

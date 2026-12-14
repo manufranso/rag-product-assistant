@@ -1,0 +1,106 @@
+{
+  "name": "Avisar errores",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "fc34bade-06ac-4c35-8f17-72d95a576e3a",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepara el correo de error en español y evita avisos repetidos (máx. 1 por workflow cada 30 min)\nconst e = $input.first().json;\nconst memoria = $getWorkflowStaticData('global');\nconst workflow = e.workflow?.name || 'desconocido';\nconst ahora = Date.now();\nconst ultimo = memoria[workflow] || 0;\n\nif (ahora - ultimo < 30 * 60 * 1000) return []; // ya avisamos hace poco → no enviar\nmemoria[workflow] = ahora;\n\nconst err = e.execution?.error || e.trigger?.error || {};\nconst original = `${err.message || ''} ${err.description || ''}`.trim() || '-';\n\n// Traducción de errores conocidos: [patrón, causa, qué hacer]\nconst CONOCIDOS = [\n  [/429|too many requests|quota/i, 'Cuota de la API de Gemini agotada.', 'Esperar a que se renueve la cuota (diaria) o cambiar de modelo. Reintentar no sirve.'],\n  [/503|service unavailable|high demand|overloaded/i, 'Gemini está saturado en este momento (problema de Google, no de la cuota).', 'Suele resolverse solo en unos minutos. El nodo ya reintenta automáticamente.'],\n  [/409|conflict|other getUpdates/i, 'Dos lecturas de Telegram se solaparon.', 'No requiere acción si es puntual. Si se repite, revisar que solo haya un bot activo.'],\n  [/connection.*(closed|aborted|reset)|ECONNRESET|ETIMEDOUT|timeout|offline/i, 'Corte de conexión con el servicio externo.', 'Comprobar la conexión a internet. Si es puntual, no requiere acción.'],\n  [/ECONNREFUSED/i, 'Un servicio interno no responde (n8n, Postgres o Docker).', 'Comprobar que los contenedores de Docker están en marcha.'],\n  [/401|403|unauthori[sz]ed|forbidden|invalid.*(key|token|credential)/i, 'Credencial inválida o sin permisos.', 'Revisar la credencial del nodo (clave caducada o revocada).'],\n];\nconst [, causa, accion] = CONOCIDOS.find(([re]) => re.test(original)) ||\n  [null, 'Error no clasificado.', 'Abrir la ejecución en el enlace para ver el detalle.'];\n\nreturn [{\n  json: {\n    asunto: `[n8n] Error en ${workflow}: ${causa}`,\n    cuerpo:\n      `Workflow: ${workflow}\\n` +\n      `Nodo que falló: ${e.execution?.lastNodeExecuted || err.node?.name || '-'}\\n` +\n      `Causa probable: ${causa}\\n` +\n      `Qué hacer: ${accion}\\n\\n` +\n      `Ejecución: ${e.execution?.id || '-'}\\n` +\n      `Enlace: ${e.execution?.url || '-'}\\n` +\n      `Fecha: ${new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })}\\n\\n` +\n      `Detalle técnico (original): ${original.slice(0, 400)}\\n\\n` +\n      `Durante los próximos 30 minutos no se enviarán más avisos de este workflow.`\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        0
+      ],
+      "id": "46758894-126c-42c2-b6c1-48edfa2124fd",
+      "name": "Preparar aviso"
+    },
+    {
+      "parameters": {
+        "content": "## 1 · Detectar\nSe dispara cuando falla cualquier workflow que tenga este como **Error Workflow** (Settings):\n- Asistente catalogo\n- Asistente Telegram\n- Calcular costes\n\nRecibe el workflow, la ejecución, el nodo y el mensaje de error.",
+        "height": 480,
+        "width": 260,
+        "color": 3
+      },
+      "id": "e825ae8e-c0d6-4a54-9f93-dc73cae7d3a2",
+      "name": "Nota 1 Detectar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -304
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2 · Clasificar y avisar\n**Preparar aviso** (código, sin IA):\n- Traduce el error a español: causa probable + qué hacer (cuota 429, Gemini saturado 503, conflicto Telegram 409, corte de conexión, servicio caído, credencial).\n- Mantiene el texto original como *Detalle técnico*.\n- **Máx. 1 correo por workflow cada 30 min** (`staticData`) para no saturar el buzón.\n\n**Gmail** → envía `asunto` y `cuerpo` a mi correo. Telegram queda solo para técnicos.",
+        "height": 480,
+        "width": 380,
+        "color": 5
+      },
+      "id": "00c91687-3738-427a-9d9c-5e38cc1ca0b4",
+      "name": "Nota 2 Avisar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        192,
+        -304
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "={{ $json.asunto }}",
+        "message": "={{ $json.cuerpo }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "4d8bda3f-4b8c-40f2-b9d1-f403c8706a41",
+      "name": "Enviar mensaje"
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Preparar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar aviso": {
+      "main": [
+        [
+          {
+            "node": "Enviar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

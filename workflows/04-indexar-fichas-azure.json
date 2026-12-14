@@ -1,0 +1,140 @@
+{
+  "name": "Indexar fichas Azure",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1 · Leer vectores\nReutiliza los embeddings ya calculados en pgvector (sin gastar cuota de Gemini). JOIN con `fichas_productos` para traer la categoría.\n\nRequisito: `postgres-rag` arrancado.",
+        "height": 500,
+        "width": 400,
+        "color": 4
+      },
+      "id": "f8dbae9f-4f4e-43a7-8bd7-cadf6df4267c",
+      "name": "Nota 1 Leer",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -304
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2 · Preparar y subir a Azure\nid = slug de la URL (Azure no admite `/`), `mergeOrUpload` (idempotente), control de IDs repetidos, lotes de 10.\nPOST `/docs/index`, 1 lote por segundo (plan Free).\n\n🔑 Credencial **Azure Search admin** (escritura): solo aquí.",
+        "height": 500,
+        "width": 440,
+        "color": 5
+      },
+      "id": "3df1e6f5-d925-4039-921a-af73135fd521",
+      "name": "Nota 2 Subir",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        384,
+        -304
+      ]
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d64770c5-92f3-4ece-aa00-12c6b30ec16a",
+      "name": "Iniciar indexado"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  v.metadata->>'url'  AS url,\n  p.nombre,\n  p.categoria,\n  v.text,\n  v.embedding::text   AS embedding\nFROM fichas_vectores v\nJOIN fichas_productos p ON p.url = v.metadata->>'url';",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        208,
+        0
+      ],
+      "id": "60bcb00c-a0e7-42e5-bec8-13ce754a6ae9",
+      "name": "Leer vectores"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Convierte cada ficha al formato de Azure AI Search y las agrupa en lotes de 10\nconst docs = $input.all().map(item => {\n  const f = item.json;\n  // Azure no admite \"/\" en la clave: usamos el último tramo de la URL (el slug del producto)\n  const id = f.url.replace(/\\/+$/, '').split('/').pop().replace(/[^A-Za-z0-9_-]/g, '-');\n  return {\n    '@search.action': 'mergeOrUpload',   // crea o actualiza: idempotente, como el upsert\n    id,\n    url: f.url,\n    nombre: f.nombre,\n    categoria: f.categoria,\n    text: f.text,\n    embedding: JSON.parse(f.embedding)   // de texto \"[...]\" a lista de números\n  };\n});\n\n// Control de calidad: ninguna clave repetida\nconst ids = docs.map(d => d.id);\nconst repetidos = ids.filter((id, i) => ids.indexOf(id) !== i);\nif (repetidos.length) throw new Error('IDs repetidos: ' + repetidos.join(', '));\n\n// Lotes de 10 documentos por petición\nconst lotes = [];\nfor (let i = 0; i < docs.length; i += 10) {\n  lotes.push({ json: { value: docs.slice(i, i + 10) } });\n}\nreturn lotes;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "ce8aecb1-50ba-422d-9974-67119a8050eb",
+      "name": "Preparar documentos"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-SEARCH-SERVICE.search.windows.net/indexes/fichas-catalogo/docs/index?api-version=2024-07-01",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        624,
+        0
+      ],
+      "id": "d4dc2191-16dd-4c3f-b09d-2785bc1b7246",
+      "name": "Subir a Azure"
+    }
+  ],
+  "connections": {
+    "Iniciar indexado": {
+      "main": [
+        [
+          {
+            "node": "Leer vectores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer vectores": {
+      "main": [
+        [
+          {
+            "node": "Preparar documentos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar documentos": {
+      "main": [
+        [
+          {
+            "node": "Subir a Azure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,0 +1,15 @@
+# Secrets and local config
+.env
+*.env
+credentials*.json
+*.pem
+*.key
+
+# Raw exports (may contain credentials or personal data)
+*-raw.json
+export/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

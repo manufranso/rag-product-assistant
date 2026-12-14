@@ -1,0 +1,187 @@
+{
+  "name": "Buscar fichas Azure",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1 · Vectorizar la consulta\nEl agente envía `consulta`. Gemini `gemini-embedding-001` la convierte en un vector de 3072: **el mismo modelo que el índice**, si no la comparación no vale.",
+        "height": 520,
+        "width": 400,
+        "color": 4
+      },
+      "id": "303ee452-93e4-496a-830e-f1fc92f449fd",
+      "name": "Nota 1 Vector",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2 · Búsqueda híbrida\nQuita símbolos especiales (defensa ante consultas maliciosas) y añade `~1` para tolerar 1 letra distinta (\"radiks\" → Radix).\nPalabras + vector, fusión RRF, top 4.\n\n🔑 **Azure Search consulta** (solo lectura).",
+        "height": 520,
+        "width": 420,
+        "color": 5
+      },
+      "id": "ba6d58e5-2bc8-44be-ab4b-64e16b0776e1",
+      "name": "Nota 2 Hibrida",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        384,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3 · Devolver\nUne las 4 fichas en un texto con **Producto** y **URL** para que el agente pueda citar.",
+        "height": 520,
+        "width": 280,
+        "color": 6
+      },
+      "id": "d6479334-fb6e-4963-912a-c42b0bc004ec",
+      "name": "Nota 3 Formato",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        816,
+        -320
+      ]
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "consulta"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "e5766e58-fb62-458f-a7f6-439ed3c01f40",
+      "name": "Recibir consulta"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: { parts: [{ text: $json.consulta }] } }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        208,
+        0
+      ],
+      "id": "148af8f6-305f-4f89-aad4-c4b2de28fa8f",
+      "name": "Vectorizar consulta"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-SEARCH-SERVICE.search.windows.net/indexes/fichas-catalogo/docs/search?api-version=2024-07-01",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.cuerpo) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        624,
+        0
+      ],
+      "id": "050ff543-cb9d-463b-a7f4-c6960476917e",
+      "name": "Buscar en Azure"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Construye la consulta híbrida: palabras con tolerancia a erratas + vector\nconst consulta = $('Recibir consulta').first().json.consulta;\nconst vector = $input.first().json.embedding.values;\n\n// Quita símbolos especiales y añade ~1 (1 letra de margen) a palabras de más de 3 letras\nconst textoBusqueda = consulta\n  .replace(/[+\\-&|!(){}\\[\\]^\"~*?:\\\\\\/]/g, ' ')\n  .split(/\\s+/)\n  .filter(p => p)\n  .map(p => (p.length > 3 ? p + '~1' : p))\n  .join(' ');\n\nreturn [{\n  json: {\n    cuerpo: {\n      search: textoBusqueda,\n      queryType: 'full',\n      searchMode: 'any',\n      vectorQueries: [{ kind: 'vector', vector, fields: 'embedding', k: 4 }],\n      select: 'nombre,url,categoria,text',\n      top: 4\n    }\n  }\n}];;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "a2ed4d1a-8bbb-44ca-8504-674ad28c62e3",
+      "name": "Preparar busqueda"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Une las fichas en un texto para el agente, con nombre y URL para que pueda citar\nconst fichas = $input.first().json.value || [];\n\nif (fichas.length === 0) {\n  return [{ json: { resultado: 'No se han encontrado fichas para esta consulta.' } }];\n}\n\nconst texto = fichas.map((f, i) =>\n  `--- Ficha ${i + 1} ---\\nProducto: ${f.nombre}\\nURL: ${f.url}\\nCategoría: ${f.categoria}\\n\\n${f.text}`\n).join('\\n\\n');\n\nreturn [{ json: { resultado: texto } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        0
+      ],
+      "id": "de0330a9-e2da-46fc-813b-4f3ade616ed0",
+      "name": "Formatear fichas"
+    }
+  ],
+  "connections": {
+    "Recibir consulta": {
+      "main": [
+        [
+          {
+            "node": "Vectorizar consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vectorizar consulta": {
+      "main": [
+        [
+          {
+            "node": "Preparar busqueda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar busqueda": {
+      "main": [
+        [
+          {
+            "node": "Buscar en Azure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar en Azure": {
+      "main": [
+        [
+          {
+            "node": "Formatear fichas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

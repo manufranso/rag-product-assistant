@@ -1,0 +1,254 @@
+{
+  "name": "Comparar busquedas",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1 · Preguntas de Prueba\n40 preguntas con su producto esperado (vale cualquiera separado por `|`): normales, erratas, por necesidad y erratas difíciles.\nNo usa el modelo de chat: solo embeddings.",
+        "height": 540,
+        "width": 420,
+        "color": 7
+      },
+      "id": "fa9f29ae-547f-41cd-9a3c-a71a1c63d4e0",
+      "name": "Nota 1 Juego",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -336
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2 · Azure\nLlama al subworkflow **real** `Buscar fichas Azure`: mide lo mismo que usa el asistente.",
+        "height": 540,
+        "width": 260,
+        "color": 4
+      },
+      "id": "acbb33e3-d3bb-4dc4-8bcc-8d4192aa8026",
+      "name": "Nota 2 Azure",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        384,
+        -336
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3 · pgvector\nVectoriza la pregunta con el mismo modelo y busca las 4 fichas más cercanas (distancia coseno `<=>`).\nRequisito: `postgres-rag` arrancado.",
+        "height": 540,
+        "width": 400,
+        "color": 5
+      },
+      "id": "4c2d0626-8912-4962-8717-86bd373592e2",
+      "name": "Nota 3 Pg",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        672,
+        -336
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4 · Comparar\nAcierto **@1** (primera ficha) y **@4** (entre las 4 que recibe el agente), por tipo de pregunta.\n\n**Resultado 25/11/2026:** 40/40 en ambos. La búsqueda no es el cuello de botella.",
+        "height": 540,
+        "width": 320,
+        "color": 6
+      },
+      "id": "ab715006-0340-4153-823d-c3688d867938",
+      "name": "Nota 4 Comparar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1088,
+        -336
+      ]
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "7eee26a7-374e-4460-bddc-5341aeca1e07",
+      "name": "Iniciar comparacion"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Juego de prueba de recuperación: [pregunta, producto(s) válidos separados por |, tipo]\nconst preguntas = [\n  ['¿Qué dosis de Radix Seed se usa en maíz?', 'Radix Seed', 'normal'],\n  ['¿Cuál es la dosis foliar de Fungard?', 'Fungard', 'normal'],\n  ['¿Cómo y a qué dosis se aplica Karbon?', 'Karbon', 'normal'],\n  ['¿Dosis de Micronut Manganeso en cultivos extensivos?', 'Micronut Manganeso', 'normal'],\n  ['¿Dosis de Solunut 11-40-11 en frutales?', 'Solunut 11-40-11', 'normal'],\n  ['¿Dosis de Chelan Potasio-Silicio en frutales?', 'Chelan Potasio-Silicio', 'normal'],\n  ['Tengo carencia de magnesio en hortícolas, ¿qué producto uso?', 'Chelan Magnesio|Micronut Magnesio', 'normal'],\n  ['Necesito bajar el pH de la solución, ¿qué producto tenéis?', 'Trion pH|Nosfer Regul – Eco', 'normal'],\n  ['Busco un producto a base de jabón potásico', 'Karbon', 'normal'],\n  ['¿Qué producto sirve para tratar semillas antes de sembrar?', 'Radix Seed', 'normal'],\n  ['¿Qué producto lleva extracto de Mimosa tenuiflora?', 'Mimotec|Fungard', 'normal'],\n  ['¿Qué porcentaje de zinc lleva Radix Seed?', 'Radix Seed', 'normal'],\n  ['¿Dosis de Micronut Magnesio en frutales?', 'Micronut Magnesio', 'normal'],\n  ['¿Dosis de Cruzado en hortícolas por fertirrigación?', 'Cruzado', 'normal'],\n  ['Necesito algo para activar un suelo compactado en frutales', 'Biopro-15', 'normal'],\n  ['dosis de radiks seed en maiz', 'Radix Seed', 'errata'],\n  ['dosis foliar de rizomn en hortícolas', 'Rizomin', 'errata'],\n  ['dosis de chelan potasio silicio', 'Chelan Potasio-Silicio', 'errata'],\n  ['dosis de micronut manganesso', 'Micronut Manganeso', 'errata'],\n  ['dosis de fungart en frutales', 'Fungard', 'errata'],\n  // NUEVAS: el técnico describe el problema, sin nombrar el producto\n  ['Algo para proteger los frutos de las quemaduras del sol en verano', 'Vector Eclipse', 'necesidad'],\n  ['Quiero que la brotación salga homogénea después del invierno', 'Vector Ruptor (+Vector Boost)', 'necesidad'],\n  ['Necesito mejorar el color y los grados brix de la fruta antes de cosechar', 'Radix Brix|Vector Zucchero|Radix Engorde', 'necesidad'],\n  ['Un producto con bacterias que ayuden a fijar nitrógeno', 'Biocell Nitromix', 'necesidad'],\n  ['Tengo nematodos en las raíces, ¿qué uso?', 'Nemaguard', 'necesidad'],\n  ['El agua de riego tiene mucha sal y las plantas sufren', 'Salbloc|Vector Osmocare|Algamar', 'necesidad'],\n  ['Tengo podredumbre apical en tomate', 'Can-17|Chelan Calcio|Micronut Calcio|Foliar Calcio|Foliar Eco-Calcio', 'necesidad'],\n  ['Busco un extracto de algas para el estrés', 'Algamar|Algamar Bio', 'necesidad'],\n  ['Microelementos para cereal en las primeras fases', 'Micronut Cereal Inicio', 'necesidad'],\n  ['Hongos beneficiosos tipo trichoderma para el suelo', 'Biocell Trichomix', 'necesidad'],\n  // NUEVAS: nombres sueltos, mal escritos o recordados a medias\n  ['radiks', 'Radix Seed|Radix Enraizador|Radix Root Eco|Radix Desarrollo|Radix Engorde|Radix Brix', 'errata_dificil'],\n  ['dosis de mimotek', 'Mimotec', 'errata_dificil'],\n  ['nemaguar para nematodos', 'Nemaguard', 'errata_dificil'],\n  ['chelam calcio boro', 'Chelan Calcio-Boro', 'errata_dificil'],\n  ['solunut 20 20 20', 'Solunut 20-20-20', 'errata_dificil'],\n  ['vegefol para olivo', 'Foliar Vegefol Olivo 26-10-12 + Me|Foliar Vegefol Olivo 5-5-43 + Me', 'errata_dificil'],\n  ['biocel micomis', 'Biocell Micomix', 'errata_dificil'],\n  ['el vector para las defensas', 'Vector Force', 'errata_dificil'],\n  ['humiplu en frutales', 'Humiplus', 'errata_dificil'],\n  ['aminopro plus o el normal, dosis', 'Aminopro Plus|Aminopro', 'errata_dificil']\n];\n\nreturn preguntas.map(([pregunta, esperado, tipo], i) => ({ json: { n: i + 1, tipo, pregunta, esperado } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "7b0acf10-37a8-4e0d-ad31-b34f2f452b57",
+      "name": "Preguntas prueba"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "D2juU4ThxGdzksWQ",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/D2juU4ThxGdzksWQ",
+          "cachedResultName": "Buscar fichas Azure"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "consulta": "={{ $json.pregunta }}"
+          },
+          "matchingColumns": [
+            "consulta"
+          ],
+          "schema": [
+            {
+              "id": "consulta",
+              "displayName": "consulta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        448,
+        0
+      ],
+      "id": "929cbb52-55aa-4ae7-8ad8-a30ee8288a39",
+      "name": "Buscar Azure"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: { parts: [{ text: $('Preguntas prueba').item.json.pregunta }] } }) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 0,
+              "batchInterval": 500
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        704,
+        0
+      ],
+      "id": "f3def07e-d1c0-4fc0-b732-a90166e2a7bd",
+      "name": "Vectorizar pg"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT string_agg(p.nombre, ' | ' ORDER BY t.distancia) AS top_pg\nFROM (\n  SELECT v.metadata->>'url' AS url,\n         v.embedding <=> '{{ JSON.stringify($json.embedding.values) }}'::vector AS distancia\n  FROM fichas_vectores v\n  ORDER BY distancia\n  LIMIT 4\n) t\nJOIN fichas_productos p ON p.url = t.url;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        912,
+        0
+      ],
+      "id": "abddbfdc-ea77-484e-b5d7-607fafd21fa7",
+      "name": "Buscar vector"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Compara qué buscador encuentra el producto esperado: en 1.ª posición (@1) y entre las 4 fichas (@4)\nconst preguntas = $('Preguntas prueba').all().map(i => i.json);\nconst azure = $('Buscar Azure').all().map(i => i.json.resultado || '');\nconst pg = $input.all().map(i => i.json.top_pg || '');\n\n// Normaliza nombres: minúsculas, sin tildes, sin guiones ni espacios dobles\nconst norm = s => s.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/[–—-]/g, ' ').replace(/\\s+/g, ' ').trim();\n\nconst filas = preguntas.map((p, i) => {\n  const esperados = p.esperado.split('|').map(norm);\n  const topAzure = [...azure[i].matchAll(/Producto: (.+)/g)].map(m => m[1].trim());\n  const topPg = pg[i].split(' | ').map(s => s.trim()).filter(Boolean);\n  const acierta = (lista, k) => lista.slice(0, k).some(n => esperados.includes(norm(n)));\n  return {\n    n: p.n, tipo: p.tipo, pregunta: p.pregunta, esperado: p.esperado,\n    azure_top4: topAzure.join(' | '), pg_top4: topPg.join(' | '),\n    azure_1: acierta(topAzure, 1) ? 1 : 0, azure_4: acierta(topAzure, 4) ? 1 : 0,\n    pg_1: acierta(topPg, 1) ? 1 : 0, pg_4: acierta(topPg, 4) ? 1 : 0\n  };\n});\n\n// Resumen por tipo de pregunta\nconst resumen = tipo => {\n  const f = tipo === 'todas' ? filas : filas.filter(x => x.tipo === tipo);\n  const s = k => f.reduce((a, x) => a + x[k], 0);\n  return { n: `RESUMEN ${tipo} (${f.length})`, azure_1: s('azure_1'), azure_4: s('azure_4'), pg_1: s('pg_1'), pg_4: s('pg_4') };\n};\n\nreturn [...filas, ...['normal', 'errata', 'necesidad', 'errata_dificil', 'todas'].map(resumen)].map(json => ({ json }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "a227c5dd-1c7f-40b2-968f-54550434056d",
+      "name": "Comparar resultados"
+    }
+  ],
+  "connections": {
+    "Iniciar comparacion": {
+      "main": [
+        [
+          {
+            "node": "Preguntas prueba",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preguntas prueba": {
+      "main": [
+        [
+          {
+            "node": "Buscar Azure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Azure": {
+      "main": [
+        [
+          {
+            "node": "Vectorizar pg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vectorizar pg": {
+      "main": [
+        [
+          {
+            "node": "Buscar vector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar vector": {
+      "main": [
+        [
+          {
+            "node": "Comparar resultados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
