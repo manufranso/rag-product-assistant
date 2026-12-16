@@ -1,0 +1,31 @@
+# Ejecuta los tests del nodo "Controlar salida" en cada push y pull request.
+# Solo necesita Python, pytest y Node: no llama a Gemini, a la base de datos ni a n8n,
+# así que no hacen falta secretos. La evaluación completa (run_evals.py) se lanza en local.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  guardrails:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pytest
+        run: pip install pytest
+
+      - name: Run guardrail tests
+        run: pytest evals/test_guardrails.py -v

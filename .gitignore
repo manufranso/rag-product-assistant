@@ -13,3 +13,8 @@ export/
 .DS_Store
 Thumbs.db
 .vscode/
+
+.venv/
+evals/data/
+__pycache__/
+.pytest_cache/

@@ -134,6 +134,19 @@ Model: `gemini-2.5-flash-lite`. The final round was run on Telegram in a **singl
 2. Non-existent product: it replied "Not in the sheet" and cited unrelated sheets. **Fixed in code** with the fixed catalogue sentence.
 3. Safety interval: it inferred an answer instead of saying it was not in the sheet. **Fixed in the prompt (v7)**: safety intervals, residues, registrations, prices and mixes are answered with "Not in the sheet" unless the sheet states them explicitly.
 
+### Automated evaluation (`evals/`)
+
+Manual rounds don't scale, so evaluation is now a repeatable pipeline in Python:
+
+| Step | Script | What it does |
+|---|---|---|
+| Guardrail tests | `test_guardrails.py` | Runs the **real JavaScript** of the output-guard node, taken from the exported workflow, with Node. Runs in GitHub Actions on every push. It already caught a real bug: dosages written in words ("3 and 4 litres per hectare") slipped through without a citation. |
+| Synthetic questions | `generate_questions.py` | Gemini writes a dosage question and a need-based question from each of the 91 sheets, so the correct answer is known. |
+| Question validation | `validate_questions.py`, `regen_questions.py` | Rejects and regenerates bad questions **before** using them: need-based questions that named the product (almost half at first, which would inflate the score) and dosage questions that didn't (unanswerable, which would sink it). |
+| Evaluation run | `run_evals.py` | Sends the hand-written and synthetic questions to the assistant through the n8n webhook. Code checks product, figure, citation, warning and expected behaviour; an **LLM judge on a different model** checks for invented figures against the sheet. Resumes where it stopped, to fit free-tier quotas. |
+
+Results are summarised in [`evals/report.md`](evals/report.md) (metrics only). Question-level details stay local because the questions use the real product names.
+
 ---
 
 ## Cost per query
@@ -156,6 +169,8 @@ Reasoning tokens are billed but not logged by n8n, so this is a **lower bound**.
 Under the EU AI Act the system is **limited risk**: it discloses that it is an AI from the first message on both channels, offers a channel to report wrong answers and makes no decisions about people. Autonomy level **L1**: it proposes, it never acts, and the technician checks the cited sheet before passing on a dosage.
 
 Full details in [`docs/governance.md`](docs/governance.md).
+
+How I approach a project like this, step by step: [`docs/methodology.md`](docs/methodology.md) (Spanish: [`docs/metodologia.md`](docs/metodologia.md)).
 
 ---
 
@@ -186,6 +201,17 @@ Full details in [`docs/governance.md`](docs/governance.md).
 6. In the *Settings* of workflows 08, 09 and 10, choose `Avisar errores` as **Error Workflow**.
 
 > The product sheets are **not included** in this repository because they are third-party content. Workflows are exported without credentials, tokens or personal data.
+
+**Evaluation** (Python 3.13, Node.js for the guardrail tests):
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
+pip install -r evals/requirements.txt
+pytest evals -v                                       # guardrail tests, no API keys needed
+# .env: PG_HOST, PG_PORT, PG_DB, PG_USER, PG_PASSWORD, GEMINI_API_KEY, N8N_CHAT_URL
+python evals/generate_questions.py && python evals/regen_questions.py && python evals/validate_questions.py
+python evals/run_evals.py --origen manual --limit 10  # repeat daily within the free quota
+```
 
 ---
 
