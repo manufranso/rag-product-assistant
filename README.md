@@ -1,6 +1,6 @@
 # RAG product assistant (n8n + Azure AI Search + Gemini)
 
-Conversational assistant for field technicians that answers questions about a product catalogue (use, crops and dosages) and **always cites the source product sheet**. It runs on a web chat and on Telegram, and it is built with n8n, **Azure AI Search** (hybrid search), PostgreSQL + pgvector and Google Gemini. It includes code-level guardrails, measured evaluation, cost per query and error alerts.
+Conversational assistant for field technicians that answers questions about a product catalogue (use, crops and dosages) and **always cites the source product sheet**. It runs on a web chat and on Telegram (text and **voice notes**), and it is built with n8n, **Azure AI Search** (hybrid search), PostgreSQL + pgvector and Google Gemini. It includes code-level guardrails, measured evaluation, cost per query and error alerts.
 
 > Version 1 (December 2026). Personal demo built only on publicly available information. The original catalogue belongs to a fertiliser manufacturer; company and product names have been replaced with fictional ones in this repository.
 
@@ -27,6 +27,8 @@ flowchart LR
     K --> L[(Azure AI Search<br/>fichas-catalogo · EU)]
     G1[Web chat] --> P
     G2[Telegram<br/>allow-list] --> P
+    V[Telegram voice note] --> V1[Azure AI Speech<br/>speech-to-text · EU] --> G2
+    I -. Telegram voice .-> V2[Azure AI Speech<br/>spoken summary]
     P[Product check<br/>code, no AI] -- similar name --> Q[Did you mean…?]
     P -- exact or none --> H[n8n AI agent<br/>Gemini + memory]
     H -- buscar_fichas --> M[Sub-workflow<br/>hybrid search]
@@ -49,7 +51,7 @@ flowchart LR
 | 06 | `Comparar busquedas` | Runs 40 questions against pgvector and Azure AI Search and checks whether the right sheet ranks first |
 | 07 | `Avisar errores` | Error workflow: emails a plain-language explanation with the likely cause and what to do (max. 1 alert per workflow every 30 min) |
 | 08 | `Calcular costes` | Reads token usage of each execution from the n8n API and computes the cost for the model used |
-| 09 | `Asistente Telegram` | Telegram bot: polls for messages (no server exposed to the internet), answers only an allow-list and forwards the question to the main assistant |
+| 09 | `Asistente Telegram` | Telegram bot: polls for messages (no server exposed to the internet), answers only an allow-list and forwards the question to the main assistant. Voice notes are transcribed with Azure AI Speech and, after the written answer, a short spoken summary is sent back |
 | 10 | `Asistente catalogo` | Main assistant: product check in code, search, answer with citation, output guard in code, conversation log and a `REPORTAR` (report) channel |
 
 The prompts and the product data are in Spanish, because the catalogue and its users are Spanish-speaking.
@@ -62,7 +64,8 @@ The prompts and the product data are in Spanish, because the catalogue and its u
 - **Search:** Azure AI Search, Free tier, North Europe region (hybrid vector + text search)
 - **Database:** PostgreSQL 16 + pgvector (Docker), as source of the sheets and fallback
 - **AI:** Google Gemini (Flash-Lite chat model and `gemini-embedding-001`)
-- **Channels:** n8n web chat and Telegram bot
+- **Channels:** n8n web chat and Telegram bot (text and voice)
+- **Voice:** Azure AI Speech, Free tier (F0), North Europe region (speech-to-text and neural text-to-speech)
 - **Logging, evaluation and costs:** Google Sheets + n8n API
 - **Alerts:** Gmail
 
@@ -96,6 +99,8 @@ Tests showed that the model sometimes broke rules that were only in the prompt. 
 ### Channels and reliability
 
 - **Telegram as a channel adapter.** The bot does not duplicate logic: it forwards the question to the same assistant (same checks, logging and costs) with session `tg-<id>`. It polls Telegram, so the server is never exposed to the internet, and only answers an allow-list of users.
+- **Voice as another input, not another assistant.** A voice note is transcribed and then follows exactly the same path as typed text (product check, guardrails, logging). The reply is always written first, with its citation; the audio is only a short summary labelled as synthetic voice, without links or sources. The audio is not stored.
+- **Speech failures are not silent.** Silence or unclear audio gets *"I didn't understand, please repeat"*; a real service failure (wrong key, quota, outage) tells the user to type and raises an error alert.
 - **Bounded retries.** On a Gemini 503 (overloaded service), the agent retries once after 5 seconds. It is capped at 2 attempts because n8n does not distinguish 503 from 429 (quota exceeded), and retrying a 429 only burns more quota.
 - **No duplicate replies on Telegram.** Telegram calls have timeouts and retries; if the read acknowledgement fails, the run continues so the read offset is saved and no message is answered twice.
 - **Useful error alerts.** A central workflow translates each error into plain language with the likely cause (quota, overloaded service, network, credential…) and what to do, keeps the original technical detail and sends at most one email every 30 minutes per workflow.
@@ -196,7 +201,7 @@ How I approach a project like this, step by step: [`docs/methodology.md`](docs/m
    | `YOUR_CHAT_WEBHOOK_ID` | 09 | Webhook ID of the chat trigger in 10 |
    | `you@example.com` | 07 | Email that receives alerts |
 
-   Credentials: Postgres (host `host.docker.internal`, port `5433`), Google Gemini, Google Sheets, Gmail, Azure Search (Header Auth `api-key`: one admin key and one query key) and n8n API (base URL `http://127.0.0.1:5678/api/v1` from inside the container).
+   Credentials: Postgres (host `host.docker.internal`, port `5433`), Google Gemini, Google Sheets, Gmail, Azure Search (Header Auth `api-key`: one admin key and one query key), Azure Speech (Header Auth `Ocp-Apim-Subscription-Key`, used by the two speech nodes in 09; if your resource is not in North Europe, change the region in their URLs) and n8n API (base URL `http://127.0.0.1:5678/api/v1` from inside the container).
 5. Run in order: `01` → `03` → `04`, then open the chat of `10-asistente-catalogo`.
 6. In the *Settings* of workflows 08, 09 and 10, choose `Avisar errores` as **Error Workflow**.
 

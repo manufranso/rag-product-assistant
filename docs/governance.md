@@ -1,6 +1,6 @@
 # Governance – RAG product assistant
 
-**Version:** 1.1 · **Date:** 24 November 2026 · **Owner:** Manuel Francés Soler
+**Version:** 1.2 · **Date:** 22 December 2026 · **Owner:** Manuel Francés Soler
 
 Risk classification, data protection, autonomy level and controls of the assistant.
 
@@ -13,13 +13,14 @@ Risk classification, data protection, autonomy level and controls of the assista
 | Purpose | Answer technical questions about catalogue products (use, crops, dosages), always citing the source sheet |
 | Intended users | Technicians and distributors (professionals, not consumers) |
 | Knowledge source | **Public** product sheets, scraped respecting `robots.txt` |
-| Components | n8n, Azure AI Search (North Europe), PostgreSQL + pgvector, Google Gemini API, Google Sheets |
+| Components | n8n, Azure AI Search (North Europe), Azure AI Speech (North Europe, Telegram voice notes), PostgreSQL + pgvector, Google Gemini API, Google Sheets |
 | What it does **not** do | No decisions about people, no orders, no outgoing communications, no changes to any system |
 
 ## 2. Risk classification (EU AI Act)
 
 - **Not high risk.** It is outside the Annex III areas and makes no decisions with legal effect on people.
 - **Transparency (Art. 50) – limited risk.** It discloses that it is an AI from the first message on both channels (web chat and Telegram `/start`), and asks the technician to check the cited sheet before passing on a dosage.
+- **Synthetic voice (Art. 50).** The spoken summary on Telegram is labelled *"voz sintética"* (synthetic voice) in its caption and always comes after the full written answer, which keeps the citation.
 - **Report channel.** Users can write `REPORTAR` (report); the message is flagged in the log (`reporte = SI`) and reviewed during periodic supervision, together with the previous answer of the same session.
 - **Human oversight.** Not mandatory for limited risk, but applied as a precaution because a wrong dosage can damage a crop.
 - **AI literacy (Art. 4).** If deployed in an organisation, users should receive basic training on its capabilities and limits.
@@ -34,6 +35,7 @@ Risk classification, data protection, autonomy level and controls of the assista
 | Personal data in production | **Pseudonymise** before sending (names, phones, IDs → neutral identifiers) |
 | Azure index | Only public sheet text and vectors; region North Europe (EU) |
 | Telegram | Allow-list of users, polling (no server exposed), same logging as the web chat |
+| Voice notes | A voice is personal data: the audio is **not stored** by the assistant. It is downloaded, sent to Azure AI Speech (EU region) for transcription and discarded; only the transcribed text is logged, like a typed question. The spoken reply is generated from the written answer and not kept. Telegram itself keeps the audio in the chat, as with any message |
 | Conversation log | Date, session, question, answer, execution ID and tokens; restricted access; **maximum retention 90 days** |
 | Chat memory | Short window per session, not persistent across sessions |
 
@@ -61,6 +63,8 @@ The system **proposes, it never acts**.
 | Uncontrolled cloud spend | Medium | Free tiers, Azure budget alerts at 80 % and 100 %, cost per query tracked |
 | Third-party content | Low | Public information only, polite crawling, sheet texts **not published** |
 | New search engine fails | Medium | pgvector search kept disabled as immediate rollback |
+| Voice misheard (product name or figure) | High | The transcribed question goes through the same product check and output guard as text; the reply is also sent in writing with its citation, and the spoken summary leaves out links and sources |
+| Speech service down or quota exhausted | Low | The user is asked to type the question instead, and the run ends in error so `Avisar errores` sends an alert (silence or unclear audio is not treated as a failure) |
 
 ## 6. Evaluation and supervision
 
@@ -75,4 +79,5 @@ The system **proposes, it never acts**.
 - Spanish catalogue only (91 products).
 - The model is not deterministic: the same question can get differently worded answers, so evaluation questions are repeated.
 - The Azure AI Search free service can be removed after long inactivity; it is restored by re-running the load.
+- Voice notes: Spanish only and up to 60 seconds (short-audio speech-to-text API); longer notes get a request to shorten them or type the question.
 - Personal demo based on public information; not an official system of the manufacturer and uses no internal data.
