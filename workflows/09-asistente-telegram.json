@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## 1 · Leer y filtrar mensajes\nCada 5 s pregunta a Telegram si hay mensajes nuevos (**polling**: n8n no se expone a internet). Máximo 3 por vuelta.\n**Confirmar leidos** avisa a Telegram al momento para que ningún mensaje se procese dos veces. Si falla, reintenta y continúa (On Error: Continue) para que el offset se guarde igualmente.\n**Lista blanca:** solo responde a los chats autorizados; al resto, nada.\n\n⚠️ El token va en la URL de dos nodos: quitarlo antes de exportar el workflow.\n⚙️ Settings: no se guardan las ejecuciones correctas (serían miles al día).",
+        "content": "## 1 · Leer y filtrar mensajes\nCada 5 s pregunta a Telegram si hay mensajes nuevos (**polling**: n8n no se expone a internet). Máximo 3 por vuelta.\n**Confirmar leidos** avisa a Telegram al momento para que ningún mensaje se procese dos veces. Si falla, reintenta y continúa (On Error: Continue) para que el offset se guarde igualmente.\n**Lista blanca:** solo responde a los chats autorizados; al resto, nada.\n\n⚠️ El token va en la URL de dos nodos: quitarlo antes de exportar el workflow.\n⚙️ Settings: no se guardan las ejecuciones correctas (serían miles al día).\n🎙️ También acepta **notas de voz** (`tipo: voz`), que se transcriben en el bloque 4.\n🔁 **Leer mensajes nuevos** reintenta 1 vez (2 s) si Telegram corta la conexión (ECONNRESET), para no mandar correos por cortes puntuales.",
         "height": 640,
         "width": 840,
         "color": 4
@@ -51,7 +51,7 @@
     },
     {
       "parameters": {
-        "url": "=https://api.telegram.org/botYOUR_BOT_TOKEN/getUpdates?offset={{ $getWorkflowStaticData('global').offset || 0 }}&timeout=0&limit=3",
+        "url": "=https://api.telegram.org/botYOUR_BOT_TOKEN/getUpdates?offset={{ $getWorkflowStaticData('global').offset || 0 }}&timeout=0&limit=3\n\n",
         "options": {
           "timeout": 5000
         }
@@ -64,11 +64,13 @@
       ],
       "id": "a3ded048-83a8-4a35-9253-bc28dd65c163",
       "name": "Leer mensajes nuevos",
-      "retryOnFail": false
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
     },
     {
       "parameters": {
-        "jsCode": "// Convierte la respuesta de Telegram en un item por mensaje y recuerda el último leído\nconst memoria = $getWorkflowStaticData('global');\nconst AUTORIZADOS = [123456789]; // lista blanca: solo estos chats pueden usar el bot\n\nconst updates = $input.first().json.result || [];\n// offset = último update_id + 1 → Telegram no volverá a enviar estos mensajes\nif (updates.length) memoria.offset = updates[updates.length - 1].update_id + 1;\n\nconst nuevoOffset = updates.length ? updates[updates.length - 1].update_id + 1 : 0;\n\nreturn updates\n  .filter(u => u.message?.text)\n  .map(u => {\n    const texto = u.message.text.trim();\n    return {\n      json: {\n        chat_id: u.message.chat.id,\n        // /reportar se traduce a REPORTAR, que es lo que entiende el asistente\n        texto: texto.toLowerCase().startsWith('/reportar') ? 'REPORTAR' : texto,\n        comando: texto.toLowerCase().startsWith('/start') ? 'start' : '',\n        autorizado: AUTORIZADOS.includes(u.message.chat.id),\n        nuevo_offset: nuevoOffset\n      }\n    };\n  });"
+        "jsCode": "// Convierte la respuesta de Telegram en un item por mensaje y recuerda el último leído\nconst memoria = $getWorkflowStaticData('global');\nconst AUTORIZADOS = [123456789]; // lista blanca: solo estos chats pueden usar el bot\n\nconst updates = $input.first().json.result || [];\n// offset = último update_id + 1 → Telegram no volverá a enviar estos mensajes\nif (updates.length) memoria.offset = updates[updates.length - 1].update_id + 1;\n\nconst nuevoOffset = updates.length ? updates[updates.length - 1].update_id + 1 : 0;\n\nreturn updates\n  .filter(u => u.message?.text || u.message?.voice) // texto o nota de voz\n  .map(u => {\n    const esVoz = !u.message.text && !!u.message.voice;\n    const texto = (u.message.text || '').trim();\n    return {\n      json: {\n        chat_id: u.message.chat.id,\n        // /reportar se traduce a REPORTAR, que es lo que entiende el asistente\n        texto: texto.toLowerCase().startsWith('/reportar') ? 'REPORTAR' : texto,\n        comando: texto.toLowerCase().startsWith('/start') ? 'start' : '',\n        autorizado: AUTORIZADOS.includes(u.message.chat.id),\n        nuevo_offset: nuevoOffset,\n        // notas de voz: se transcriben en la rama de voz\n        tipo: esVoz ? 'voz' : 'texto',\n        file_id: esVoz ? u.message.voice.file_id : '',\n        duracion: esVoz ? u.message.voice.duration : 0\n      }\n    };\n  });"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -203,8 +205,8 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1344,
-        192
+        800,
+        384
       ],
       "id": "64a93d13-85dd-40a0-9d8a-c1f4c3dd0285",
       "name": "Avisar fallo"
@@ -258,6 +260,348 @@
       ],
       "id": "50922f01-b800-4348-a08f-32add1092b5c",
       "name": "Bienvenida"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "fb253737-bb83-4dd0-8257-f022b4640659",
+              "leftValue": "={{ $json.tipo }}",
+              "rightValue": "voz",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "f8dd9309-7994-43b7-a1e8-197a05fcd7c6",
+      "name": "¿Es voz?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        128,
+        752
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.file_id }}",
+        "additionalFields": {}
+      },
+      "id": "b4c183f2-5a08-4ffa-82d3-b8ef50ad97da",
+      "name": "Obtener audio",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        352,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://northeurope.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=es-ES&format=simple",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "audio/ogg; codecs=opus"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "4fcc5eb4-d7b0-4365-9f74-4900d62a4566",
+      "name": "Transcribir",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        576,
+        672
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Convierte la respuesta de Azure en el mismo formato que un mensaje de texto\nconst base = $('¿Es voz?').item.json;\nconst r = $json;\n// Respuestas normales de Azure: Success (con o sin texto), NoMatch, silencio...\nconst NORMALES = ['Success', 'NoMatch', 'InitialSilenceTimeout', 'BabbleTimeout'];\n// Cualquier otra cosa (401 clave mala, 429 cuota F0, caída) es un fallo del servicio, no del audio\nconst fallo = !!r.error || !NORMALES.includes(r.RecognitionStatus);\nconst texto = (r.RecognitionStatus === 'Success' ? (r.DisplayText || '') : '').trim();\nconst largo = base.duracion > 60; // la API de audio corto solo transcribe 60 s\n\nreturn { json: {\n  ...base,\n  texto,\n  entendido: !!texto && !largo && !fallo,\n  motivo: fallo ? 'error' : largo ? 'largo' : (texto ? '' : 'no_entendido'),\n  detalle_error: fallo ? String(r.error?.message || r.RecognitionStatus || 'respuesta vacía').slice(0, 200) : '',\n} };"
+      },
+      "id": "b7e4936a-05ee-4c23-b146-8f4d4a3a6cc4",
+      "name": "Preparar transcripcion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "d648cf1e-404a-4118-afdc-ce4c0c3bed18",
+              "leftValue": "={{ $json.entendido }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "3f00a1d3-b25f-4217-83a1-1e6801e234a2",
+      "name": "¿Se entendio?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1024,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.motivo === 'error' ? 'Ahora mismo no puedo escuchar audios. ¿Puedes escribir la pregunta?' : $json.motivo === 'largo' ? 'La nota de voz dura más de un minuto. ¿Puedes enviarla más corta o escribir la pregunta?' : 'No he entendido bien el audio. ¿Puedes repetirlo o escribir la pregunta?' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "f1a5d8c7-7a35-48c3-8cd8-d85548092061",
+      "name": "Pedir que escriba",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1248,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "91ea3570-ecd9-4f37-ac1b-4e16af90bd7c",
+              "leftValue": "={{ $('¿Es /start?').item.json.tipo }}",
+              "rightValue": "voz",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "df3d5a23-1176-46bb-b9b3-f5b7b75e91cf",
+      "name": "¿Era voz?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1792,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Resumen para leer en voz alta: sin líneas de fuente, sin URL ni formato Markdown\nconst out = $('Preguntar al asistente').item.json.output || '';\nlet t = out.split('\\n').filter(l => !/^\\s*fuente:/i.test(l)).join(' ')\n  .replace(/https?:\\/\\/\\S+/g, '').replace(/[*_#`>]/g, '').replace(/\\s+/g, ' ').trim();\nif (t.length > 600) t = t.slice(0, 600).replace(/\\s\\S*$/, '') + '…';\nt += ' Te lo he dejado por escrito, con la ficha de origen.';\n\nconst esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst ssml = \"<speak version='1.0' xml:lang='es-ES'><voice name='es-ES-XimenaNeural'>\" + esc(t) + \"</voice></speak>\";\n\nreturn { json: { chat_id: $('Separar mensajes').item.json.chat_id, ssml, caracteres: t.length } };"
+      },
+      "id": "d41fb6b4-5ab9-4e2f-9562-d99ef808fbb1",
+      "name": "Preparar resumen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://northeurope.tts.speech.microsoft.com/cognitiveservices/v1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/ssml+xml"
+            },
+            {
+              "name": "X-Microsoft-OutputFormat",
+              "value": "ogg-48khz-16bit-mono-opus"
+            },
+            {
+              "name": "User-Agent",
+              "value": "rag-product-assistant"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/ssml+xml",
+        "body": "={{ $json.ssml }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "id": "2675a14e-2d1f-4218-8c54-28456ed49e53",
+      "name": "Sintetizar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2240,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAudio",
+        "chatId": "={{ $('Preparar resumen').item.json.chat_id }}",
+        "binaryData": true,
+        "additionalFields": {
+          "caption": "Resumen en audio (voz sintética). La respuesta completa, con la ficha, está en el mensaje anterior.",
+          "title": "Resumen"
+        }
+      },
+      "id": "87b44be6-344f-4cd8-90d4-bf28bc14068c",
+      "name": "Enviar audio",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2464,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4 · Notas de voz (entrada)\nSi el mensaje es una **nota de voz**: se descarga de Telegram y **Azure AI Speech** (North Europe, UE, plan gratuito F0) la transcribe en `es-ES`. El texto sigue el **mismo camino** que una pregunta escrita: mismo asistente, controles, registro y costes.\n- Más de 60 s o audio no entendido → se pide que lo repita o lo escriba (sin llamar al asistente).\n- **El audio no se guarda**: solo el texto transcrito, como cualquier pregunta (RGPD: la voz es dato personal).\n- Credencial `Azure Speech` (Header Auth `Ocp-Apim-Subscription-Key`).\n\n⚠️ **Fallo de Azure** (clave mala, cuota F0, caída): el usuario recibe \"no puedo escuchar audios\" y la ejecución termina en **Error de transcripcion** para que *Avisar errores* mande el correo. Silencio o audio confuso NO es fallo: solo se pide repetir.",
+        "height": 520,
+        "width": 1900,
+        "color": 6
+      },
+      "id": "f6c648f7-a622-432f-9d16-6076fd456c42",
+      "name": "Nota 4 Voz entrada",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        64,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5 · Respuesta en audio\nSolo si la pregunta llegó por voz: después del texto (con la cita), se envía un **resumen en audio**.\n- `Preparar resumen` (código) quita fuentes, URL y formato para leerlo en voz alta.\n- `Sintetizar`: Azure AI Speech, voz `es-ES-XimenaNeural`, OGG/Opus.\n- El audio se presenta como **voz sintética** (AI Act, transparencia). La cita sigue en el mensaje escrito.\n- Si falla, el texto ya se ha enviado y llega el aviso de `Avisar errores`.",
+        "height": 420,
+        "width": 960,
+        "color": 6
+      },
+      "id": "ca268c9a-ef4a-4d00-a265-60b663cf7c03",
+      "name": "Nota 5 Voz salida",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1744,
+        -256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9e0d1f0a-e893-4038-974e-682560c65575",
+              "leftValue": "={{ $('Preparar transcripcion').item.json.motivo }}",
+              "rightValue": "error",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "46458ded-2aa7-4b72-926e-08c86c39db0e",
+      "name": "¿Fallo de Azure?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1472,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Azure Speech no ha podido transcribir una nota de voz: {{ $('Preparar transcripcion').item.json.detalle_error }}"
+      },
+      "id": "0984e87f-3e62-4153-8e0a-49240b9f6a62",
+      "name": "Error de transcripcion",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1696,
+        816
+      ]
     }
   ],
   "connections": {
@@ -292,7 +636,7 @@
       "main": [
         [
           {
-            "node": "¿Es /start?",
+            "node": "¿Es voz?",
             "type": "main",
             "index": 0
           }
@@ -351,9 +695,149 @@
           }
         ]
       ]
+    },
+    "¿Es voz?": {
+      "main": [
+        [
+          {
+            "node": "Obtener audio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Es /start?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener audio": {
+      "main": [
+        [
+          {
+            "node": "Transcribir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribir": {
+      "main": [
+        [
+          {
+            "node": "Preparar transcripcion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar transcripcion": {
+      "main": [
+        [
+          {
+            "node": "¿Se entendio?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Se entendio?": {
+      "main": [
+        [
+          {
+            "node": "¿Es /start?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pedir que escriba",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder en Telegram": {
+      "main": [
+        [
+          {
+            "node": "¿Era voz?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Era voz?": {
+      "main": [
+        [
+          {
+            "node": "Preparar resumen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Preparar resumen": {
+      "main": [
+        [
+          {
+            "node": "Sintetizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sintetizar": {
+      "main": [
+        [
+          {
+            "node": "Enviar audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir que escriba": {
+      "main": [
+        [
+          {
+            "node": "¿Fallo de Azure?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Fallo de Azure?": {
+      "main": [
+        [
+          {
+            "node": "Error de transcripcion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Europe/Madrid",
+    "saveDataSuccessExecution": "none"
   }
 }
