@@ -113,3 +113,18 @@ def test_cantidades_que_no_son_dosis_no_saltan(texto):
     r = run_guard(texto)
     assert r["control"] == "ok"
     assert r["output"] == texto
+
+
+def test_no_consta_sin_fuente_es_producto_inexistente():
+    # caso m14: producto que no existe y el modelo solo dice "No consta en la ficha."
+    r = run_guard("No consta en la ficha.")
+    assert r["control"] == "producto_inexistente"
+    assert r["output"].startswith("Ese producto no está en nuestro catálogo")
+
+
+def test_no_consta_con_fuente_no_cambia():
+    # el producto existe pero falta el dato: es la respuesta correcta
+    texto = "No consta en la ficha.\nFuente: Aminopro – https://example.com/aminopro/"
+    r = run_guard(texto)
+    assert r["control"] == "ok"
+    assert r["output"] == texto
