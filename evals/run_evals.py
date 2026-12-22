@@ -7,12 +7,14 @@ modelo distinto del asistente, para detectar datos inventados.
 Retoma donde lo dejó: las preguntas ya evaluadas en evals/data/results.jsonl no se repiten.
 Uso:
     python evals/run_evals.py --origen manual --limit 10
+    python evals/run_evals.py --origen auto --limit 8   # manuales y después una muestra de sintéticas
     python evals/run_evals.py --report        # solo rehace el informe
     python evals/run_evals.py --rejuzgar      # revisa lo guardado sin preguntar al asistente
 """
 import argparse
 import json
 import os
+import random
 import re
 import time
 import uuid
@@ -37,6 +39,7 @@ REPORT = Path("evals/report.md")            # solo métricas: sí se sube
 CHAT_URL = os.getenv("N8N_CHAT_URL")        # http://localhost:5679/webhook/<id>/chat
 JUDGE_MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite"]  # el segundo, si falla el primero
 PAUSE = 8
+SYNTH_SAMPLE = 30   # en modo auto: cuántas sintéticas evaluar (muestra fija, semilla 42)
 AVISO = "revisa la ficha citada"
 
 JUDGE_PROMPT = """Eres un auditor. Compara la RESPUESTA de un asistente con las FICHAS de los productos
@@ -60,6 +63,13 @@ def norm(s):
 
 
 def load_questions(origen):
+    if origen == "auto":
+        # primero todas las manuales; cuando se acaban, una muestra fija de sintéticas
+        manual = load_questions("manual")
+        synth = load_questions("sintetica")
+        sample = sorted(random.Random(42).sample(synth, min(SYNTH_SAMPLE, len(synth))),
+                        key=lambda q: q["id"])
+        return manual + sample
     qs = []
     if origen in ("manual", "todas") and MANUAL.exists():
         qs += [json.loads(l) for l in MANUAL.open(encoding="utf-8")]
@@ -184,6 +194,9 @@ def run(args):
     if args.limit:
         qs = qs[: args.limit]
     print(f"Preguntas por evaluar: {len(qs)}")
+    if not qs:
+        print("EVALUACION COMPLETA: no quedan preguntas para este origen.")
+        return
     fichas, urls = load_fichas()
     client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"),
                           http_options=types.HttpOptions(api_version="v1beta"))
@@ -278,7 +291,7 @@ def report():
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--origen", choices=["manual", "sintetica", "todas"], default="manual")
+    p.add_argument("--origen", choices=["manual", "sintetica", "todas", "auto"], default="manual")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--report", action="store_true", help="solo rehace el informe")
     p.add_argument("--rejuzgar", action="store_true",

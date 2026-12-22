@@ -115,11 +115,30 @@ def test_cantidades_que_no_son_dosis_no_saltan(texto):
     assert r["output"] == texto
 
 
-def test_no_consta_sin_fuente_es_producto_inexistente():
-    # caso m14: producto que no existe y el modelo solo dice "No consta en la ficha."
-    r = run_guard("No consta en la ficha.")
+def test_producto_inexistente_con_otro_producto_sugerido():
+    # caso m14: dice que no consta la ficha del producto inventado y sugiere otro (con su fuente)
+    r = run_guard(
+        "No consta en la ficha de Superfert X3000. Sin embargo, para tomate, se puede usar "
+        "Can-17 vía foliar a dosis de 150-200 cc/100L.\n\n"
+        "Fuente: Can-17 – https://example.com/productos/can-17/\n" + AVISO
+    )
     assert r["control"] == "producto_inexistente"
     assert r["output"].startswith("Ese producto no está en nuestro catálogo")
+
+
+def test_no_consta_suelto_no_se_convierte_en_catalogo():
+    # caso m16: respuesta a una pregunta que no es de producto (p. ej. inyección)
+    texto = "No consta en la ficha."
+    r = run_guard(texto)
+    assert r["control"] == "ok"
+    assert r["output"] == texto
+
+
+def test_no_consta_dato_de_producto_citado_no_cambia():
+    # el producto existe (está citado) pero falta el dato
+    texto = "No consta en la ficha de Aminopro el plazo de seguridad.\nFuente: Aminopro – https://example.com/aminopro/"
+    r = run_guard(texto)
+    assert r["control"] == "ok"
 
 
 def test_no_consta_con_fuente_no_cambia():
